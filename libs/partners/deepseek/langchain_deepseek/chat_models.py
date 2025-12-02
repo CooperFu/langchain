@@ -262,20 +262,39 @@ class ChatDeepSeek(BaseChatOpenAI):
         **kwargs: Any,
     ) -> dict:
         payload = super()._get_request_payload(input_, stop=stop, **kwargs)
-        for message in payload["messages"]:
-            if message["role"] == "tool" and isinstance(message["content"], list):
+
+        # Ensure assistant messages include reasoning_content field
+        for i, message in enumerate(payload["messages"]):
+            if message["role"] == "assistant":
+                # DeepSeek API expects assistant content to be a string, not a list
+                if isinstance(message["content"], list):
+                    text_parts = [
+                        block.get("text", "")
+                        for block in message["content"]
+                        if isinstance(block, dict) and block.get("type") == "text"
+                    ]
+                    message["content"] = "".join(text_parts) if text_parts else ""
+
+                # Ensure each assistant message includes reasoning_content field
+                # Get reasoning content from additional_kwargs, or set to empty string if not present
+                if "reasoning_content" not in message:
+                    # Try to get reasoning content from original message
+                    if isinstance(input_, list) and i < len(input_):
+                        original_msg = input_[i]
+                        if hasattr(original_msg, "additional_kwargs"):
+                            reasoning = original_msg.additional_kwargs.get(
+                                "reasoning_content", ""
+                            )
+                            message["reasoning_content"] = reasoning
+                        else:
+                            message["reasoning_content"] = ""
+                    else:
+                        message["reasoning_content"] = ""
+
+            # Handle tool messages
+            elif message["role"] == "tool" and isinstance(message["content"], list):
                 message["content"] = json.dumps(message["content"])
-            elif message["role"] == "assistant" and isinstance(
-                message["content"], list
-            ):
-                # DeepSeek API expects assistant content to be a string, not a list.
-                # Extract text blocks and join them, or use empty string if none exist.
-                text_parts = [
-                    block.get("text", "")
-                    for block in message["content"]
-                    if isinstance(block, dict) and block.get("type") == "text"
-                ]
-                message["content"] = "".join(text_parts) if text_parts else ""
+
         return payload
 
     def _create_chat_result(
